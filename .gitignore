@@ -1,0 +1,15 @@
+engine/
+runtime/
+dist/
+*.pdf
+*.cpdf
+*.exe
+*.dll
+*.wasm
+*.asar
+*.zip
+*license-key.js
+*drm-response*
+node_modules/
+*.log
+*.tmp

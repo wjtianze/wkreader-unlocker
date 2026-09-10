@@ -1,0 +1,44 @@
+name: 文件无法导出 / 新版本适配
+description: 报告失效方法、阅读器更新或未支持的文件类型
+title: "[兼容性] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        本项目持续维护。现有方法失效时，请告知作者，作者会尽快适配新方法。
+        请勿上传书籍全文、阅读器许可配置、访问令牌或文档解密信息。需要样例时，作者会与你协商合适的提供方式。
+  - type: input
+    id: version
+    attributes:
+      label: 工具版本和阅读器版本
+      placeholder: "例如：WKReader Unlocker 1.0.0；WKReader 1.1.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Windows 版本
+    validations:
+      required: true
+  - type: dropdown
+    id: original
+    attributes:
+      label: 该文件目前能否在原阅读器中正常打开？
+      options:
+        - 可以
+        - 不可以
+        - 尚未检查
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 操作步骤及错误信息
+      description: 请移除个人目录、授权信息等隐私内容。
+    validations:
+      required: true
+  - type: textarea
+    id: format
+    attributes:
+      label: 文件类型检测结果（可选）
+      description: 可运行 inspect.cjs，将格式和兼容性字段填在这里。
