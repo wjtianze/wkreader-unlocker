@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {readMember}=require('../src/setup-engine.cjs');
-const {getAccess,unwrap}=require('../src/export.cjs');
+const {getAccess,readDocumentUri,unwrap}=require('../src/export.cjs');
 const {inspectBuffer}=require('../src/inspect.cjs');
 function archive(entry,body=Buffer.from('abc')) {
   const header=Buffer.from(JSON.stringify({files:{lib:{files:{'sample.js':entry}}}}));
@@ -37,6 +37,22 @@ test('授权撤销时不继续获取密钥',async()=>{
   await assert.rejects(getAccess('test',async()=>{requests++;return [{isRevoke:1}];}),/撤销/);
   assert.equal(requests,1);
 });
+test('读取超过字符串长度上限的 PDF 中的文档标识',()=>{
+  const largePdf = Buffer.alloc(589 * 1024 * 1024);
+  largePdf.write('%PDF-1.6\n/Filter /FoxitConnectedPDFDRMExtra\n');
+  const uri = 'https://cws-wkreader.sciencereading.cn/cDocID/ABC-123';
+  const metadata = `/Filter\r\n/FoxitConnectedPDFDRM\n/cDocID\t/URI(${uri})`;
+  largePdf.write(metadata, largePdf.length - metadata.length);
+  assert.equal(readDocumentUri(largePdf).href, uri);
+});
+
+test('保留文档类型和服务地址检查',()=>{
+  const pdf = '%PDF-1.6\n/Filter /FoxitConnectedPDFDRM';
+  assert.throws(()=>readDocumentUri(Buffer.from(pdf + 'Extra')), /不是此工具支持/);
+  assert.throws(()=>readDocumentUri(Buffer.from(pdf)), /找不到文档标识/);
+  assert.throws(()=>readDocumentUri(Buffer.from(pdf + '\n/cDocID/URI(https://example.com/cDocID/ABC)')), /不属于支持/);
+});
+
 test('只在合法 EOF 边界移除包装页',()=>{
   const payload=Buffer.from('%PDF-1.6\n%%EOF\n');
   const wrapper=Buffer.from('/WrapperOffset '+payload.length+'\n%%EOF');
