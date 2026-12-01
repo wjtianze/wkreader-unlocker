@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const {constants: {MAX_STRING_LENGTH}} = require('node:buffer');
 globalThis.self = globalThis;
 const SERVER = 'https://cws-wkreader.sciencereading.cn';
 
@@ -50,18 +51,55 @@ function unwrap(buffer) {
   return buffer.subarray(0, offset);
 }
 
+function* pdfValueOffsets(input, name, prefix) {
+  const key = Buffer.from(name);
+  const value = Buffer.from(prefix);
+  for (let start = input.indexOf(value); start !== -1; start = input.indexOf(value, start + 1)) {
+    let keyEnd = start;
+    while (keyEnd > 0) {
+      const byte = input[keyEnd - 1];
+      if (byte !== 0x20 && byte !== 0xa0 && !(byte >= 0x09 && byte <= 0x0d)) break;
+      keyEnd--;
+    }
+    if (keyEnd >= key.length && input.subarray(keyEnd - key.length, keyEnd).equals(key)) {
+      yield start;
+    }
+  }
+}
+
+function readDocumentUri(input) {
+  if (input.subarray(0,5).toString() !== '%PDF-') throw new Error('不是受支持的 PDF 文件。');
+  const filter = '/FoxitConnectedPDFDRM';
+  let supported = false;
+  for (const start of pdfValueOffsets(input, '/Filter', filter)) {
+    const next = String.fromCharCode(input[start + filter.length]);
+    if (!/\w/.test(next)) {
+      supported = true;
+      break;
+    }
+  }
+  if (!supported) throw new Error('不是此工具支持的 Foxit ConnectedPDF DRM 文件。');
+
+  const prefix = '/URI(https://';
+  for (const start of pdfValueOffsets(input, '/cDocID', prefix)) {
+    const end = input.indexOf(0x29, start + prefix.length);
+    if (end === -1) break;
+    if (end === start + prefix.length) continue;
+    const urlStart = start + '/URI('.length;
+    if (end - urlStart > MAX_STRING_LENGTH) throw new Error('文档标识过长。');
+    const uri = new URL(input.toString('latin1', urlStart, end));
+    if (uri.origin !== SERVER || !/^\/cDocID\/[A-Fa-f0-9-]+$/.test(uri.pathname) || uri.search || uri.hash || uri.username || uri.password) {
+      throw new Error('此文档不属于支持的科学文库服务。');
+    }
+    return uri;
+  }
+  throw new Error('找不到文档标识。');
+}
+
 async function exportFile(m, filename, outDir) {
   console.log('读取：' + filename);
   const input = fs.readFileSync(filename);
-  if (input.subarray(0,5).toString() !== '%PDF-') throw new Error('不是受支持的 PDF 文件。');
-  const text = input.toString('latin1');
-  if (!/\/Filter\s*\/FoxitConnectedPDFDRM\b/.test(text)) throw new Error('不是此工具支持的 Foxit ConnectedPDF DRM 文件。');
-  const match = /\/cDocID\s*\/URI\((https:\/\/[^)]+)\)/.exec(text);
-  if (!match) throw new Error('找不到文档标识。');
-  const uri = new URL(match[1]);
-  if (uri.origin !== SERVER || !/^\/cDocID\/[A-Fa-f0-9-]+$/.test(uri.pathname) || uri.search || uri.hash || uri.username || uri.password) {
-    throw new Error('此文档不属于支持的科学文库服务。');
-  }
+  const uri = readDocumentUri(input);
   console.log('正在取得文档授权信息……');
   const access = await getAccess(uri.href);
   const reader = m.ReaderCallback.implement({
@@ -148,4 +186,4 @@ async function main() {
   process.exitCode = failures ? 1 : 0;
 }
 if (require.main === module) main().catch(e=>{console.error('错误：'+e.message);process.exitCode=1;});
-module.exports = {getAccess, unwrap};
+module.exports = {getAccess, readDocumentUri, unwrap};
