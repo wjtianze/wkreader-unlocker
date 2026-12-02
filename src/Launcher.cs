@@ -8,8 +8,8 @@ internal static class Launcher {
     private static void Main() {
         string root = AppDomain.CurrentDomain.BaseDirectory;
         string script = Path.Combine(root, "gui.ps1");
-        if (!File.Exists(script) || !File.Exists(Path.Combine(root, "runtime", "node.exe"))) {
-            MessageBox.Show("请完整解压工具包，保留程序旁的文件和子文件夹。", "无法启动");
+        if (!File.Exists(script)) {
+            MessageBox.Show("请把启动器放在 gui.ps1 所在的文件夹中运行。", "无法启动");
             return;
         }
         try {

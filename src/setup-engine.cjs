@@ -5,11 +5,35 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 
+// KXReader 1.1.3 引擎。1.1.0 / 1.1.2 的 gsdk.wasm 不含 OpenSSL，无法解开新版 contentKey（解密时 wasm 直接越界崩溃）。
+const ENGINE_VERSION = '1.1.3';
 const EXPECTED = {
-  'lib/jr-engine/gsdk/gsdk.js': 'fe4a3c01b6beb2362fbcf115f871723785cce634f7795cd81959a174a4a3470e',
-  'lib/jr-engine/gsdk/gsdk.wasm': '1642a66f6bab0852f44abdc085e89f3ee76862299d21e222cc49c0586c7ad9f9',
+  'lib/jr-engine/gsdk/gsdk.js': '783b149b0719e67c51eac5620f6c0d5d9d8b5a8a379955a255f7f988e9de4bc8',
+  'lib/jr-engine/gsdk/gsdk.wasm': 'a153d70d6f2065d83c96b564826a353e998c68cbea6fb032fe9ec20c244a3c16',
+  'lib/jr-engine/gsdk/openssl.wasm': 'fcfdf6e2a740eae3644971b51589774632c4f56fc4de45ffdaaff0729a6c8319',
   'lib/license-key.js': '375fc68eaeef19d3c611d6734da0d13110b3d3ed17eab579ff1c28c311f8d72e'
 };
+// 旧引擎的 gsdk.wasm 指纹，用于给出明确的提示而不是笼统的“版本未适配”。
+const LEGACY_WASM = new Map([
+  ['1642a66f6bab0852f44abdc085e89f3ee76862299d21e222cc49c0586c7ad9f9', '1.1.0 / 1.1.2']
+]);
+function engineFiles() {return Object.keys(EXPECTED).map(member=>path.basename(member));}
+function sha256(data) {return crypto.createHash('sha256').update(data).digest('hex');}
+function verifyEngineFiles(base) {
+  const contents=[];
+  for (const member of Object.keys(EXPECTED)) {
+    const file=path.join(base,path.basename(member));
+    if (!fs.existsSync(file)) throw new Error('阅读引擎缺少 '+path.basename(member)+'，请重新导入 KXReader '+ENGINE_VERSION+' 安装包。');
+    contents.push([path.basename(member),fs.readFileSync(file),EXPECTED[member]]);
+  }
+  for (const [name,data,expected] of contents) {
+    const actual=sha256(data);
+    if (actual!==expected) {
+      const legacy=LEGACY_WASM.has(actual)?LEGACY_WASM.get(actual):'';
+      throw new Error(legacy ? '当前导入的是 KXReader '+legacy+' 引擎，它无法解开新版文档密钥，请导入 KXReader '+ENGINE_VERSION+' 安装包。' : '阅读引擎文件 '+name+' 与 KXReader '+ENGINE_VERSION+' 不一致，请重新导入安装包。');
+    }
+  }
+}
 
 function readMember(archive, member) {
   if (archive.length < 16) throw new Error('ASAR 文件不完整。');
@@ -37,15 +61,17 @@ function main() {
     execFileSync(sevenZip,['e',payload,'resources/app.asar','-o'+path.join(temporary,'app'),'-y'],{windowsHide:true,stdio:'pipe',timeout:120000});
     const archive=fs.readFileSync(path.join(temporary,'app','app.asar'));
     const files=[];
+    let legacy='';
+    try {legacy=LEGACY_WASM.get(sha256(readMember(archive,'lib/jr-engine/gsdk/gsdk.wasm'))) || '';} catch {}
     for (const [member,expected] of Object.entries(EXPECTED)) {
       const data=readMember(archive,member);
-      if (crypto.createHash('sha256').update(data).digest('hex') !== expected) throw new Error('阅读器版本尚未适配：'+path.basename(member)+'。请在 Issues 告知作者。');
+      if (sha256(data) !== expected) throw new Error(legacy ? '这是 KXReader '+legacy+' 的安装包，其引擎无法解开新版文档密钥。请改装 KXReader '+ENGINE_VERSION+' 后导入它的安装包。' : '阅读器版本尚未适配（'+path.basename(member)+'）。需要 KXReader '+ENGINE_VERSION+' 安装包；其他版本请在 Issues 告知作者。');
       files.push([path.basename(member),data]);
     }
     const destination=path.join(__dirname,'engine');
     fs.mkdirSync(destination,{recursive:true});
     for (const [name,data] of files) fs.writeFileSync(path.join(destination,name),data);
-    console.log('WKReader 1.1.0 引擎已导入。现在可以点击“选择 PDF 并导出”。');
+    console.log('KXReader '+ENGINE_VERSION+' 引擎已导入。现在可以点击“选择 PDF 并导出”。');
   } finally {
     const parent=path.resolve(os.tmpdir());
     if (path.dirname(path.resolve(temporary)) === parent && path.basename(temporary).startsWith('wkreader-import-')) fs.rmSync(temporary,{recursive:true,force:true});
@@ -54,4 +80,4 @@ function main() {
 if (require.main === module) {
   try {main();} catch(e) {console.error('导入失败：'+e.message);process.exitCode=1;}
 }
-module.exports={readMember};
+module.exports={readMember,verifyEngineFiles,engineFiles,ENGINE_VERSION,EXPECTED};

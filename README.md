@@ -10,9 +10,9 @@
 
 1. 下载 Releases 中的 Windows 压缩包，完整解压。
 2. 双击 **WKReader Unlocker.exe**。
-3. 首次使用时，选择你从科学文库下载的 **WKReader_ForWindows.exe** 安装包，按提示完成导入。
+3. 首次使用时，选择 **KXReader 1.1.3** 的安装包（`KXReader_ForWindows.exe` 或 `WKReader_ForWindows.exe`），按提示完成导入。
 4. 点击“选择 PDF 并导出”。可以多选，一次处理多本书。
-5. 导出的文件就在原文件旁，名字带有 `_普通版.pdf`。原文件会保留，同名结果也不会被覆盖。
+5. 解密后的文件就在原文件旁，名字带有 `_已解密.pdf`。原文件会保留，同名结果也不会被覆盖。
 
 运行环境已包含在压缩包里，无需另装 Python、Node.js 或 7-Zip。阅读器只需导入一次，导入过程不会运行安装程序。
 
@@ -30,7 +30,9 @@
 
 ## 支持哪些文件？
 
-目前面向 **WKReader / KXReader 1.1.0** 使用的科学文库 **Foxit ConnectedPDF DRM** 格式，支持批量处理不同书籍。
+目前面向 **KXReader 1.1.3** 使用的科学文库 **Foxit ConnectedPDF DRM** 格式，支持批量处理不同书籍。
+
+**为什么必须用 1.1.3 的引擎？** 科学文库近期下发的文件改用了新版 contentKey（一条 419 字节的加密数据块），需要 OpenSSL 拆包。1.1.0 / 1.1.2 的 `gsdk.wasm` 不含 OpenSSL，解密时会直接以 `memory access out of bounds` 崩溃——这也是旧版工具在这类文件上报错的原因，且 1.1.2 阅读器本身同样打不开它们。导入 1.1.0 / 1.1.2 安装包时程序会明确提示改装 1.1.3。
 
 旧的 ScienceDecrypting / ScienceDecrypt 方案主要面向早期格式；如果它无法处理你新下载的文件，可以试试这个项目。WKReader Unlocker 是独立实现。[旧版方案参考](https://github.com/xwbperson/ScienceDecrypt/blob/master/decrypt.py)
 
@@ -54,7 +56,7 @@ Windows 发行包中可以直接运行：
 .\runtime\node.exe inspect.cjs "D:\Books\文档.pdf"
 ```
 
-从源码运行需要 Node.js 24，以及放在 `src/runtime/7zip/` 下的 `7z.exe`、`7z.dll`：
+从源码运行：双击 `src\启动导出工具.cmd`（会带一个控制台窗口，便于查看输出）。需要 Node.js 24 以上在 PATH 中，以及放在 `src/runtime/7zip/` 下的 `7z.exe`、`7z.dll`（仅导入引擎时需要）：
 
 ```powershell
 node src/setup-engine.cjs "C:\Downloads\WKReader_ForWindows.exe"

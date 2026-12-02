@@ -4,7 +4,8 @@
 
 | 文件类型 | 是否支持 |
 | --- | --- |
-| 科学文库新版 Foxit ConnectedPDF DRM 包装 PDF，配合 WKReader 1.1.0 | 支持 |
+| 科学文库新版 Foxit ConnectedPDF DRM 包装 PDF，配合 KXReader 1.1.3 引擎 | 支持 |
+| 同一格式，但导入的是 KXReader 1.1.0 / 1.1.2 安装包 | 不支持，请改装 1.1.3 后重新导入（旧引擎缺少 OpenSSL，解密新版权限时崩溃） |
 | 正文放在 PDF 附件中、带 HiddenInfo 表单的出版社封装 | 暂未支持 |
 | 旧版 TTKN.PubSec.s1 / CAJViewer 文件 | 暂未支持 |
 | 普通的密码加密 PDF | 不属于本工具的适用范围 |
