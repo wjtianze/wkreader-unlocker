@@ -1,6 +1,9 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
 const {readMember}=require('../src/setup-engine.cjs');
 const {getAccess,unwrap}=require('../src/export.cjs');
 const {inspectBuffer}=require('../src/inspect.cjs');
@@ -50,4 +53,57 @@ test('检测出版社附件封装，避免标成已支持',()=>{
 test('明确区分旧版格式',()=>{
   const result=inspectBuffer(Buffer.from('%PDF-1.6 /SubFilter/TTKN.PubSec.s1'));
   assert.equal(result.compatibility,'尚未支持');
+});
+
+const {formatNumber,escapeName,literalString,locateTrailer,parseTrailerText,readDocumentUri}=require('../src/export.cjs');
+const {verifyEngineFiles,EXPECTED,ENGINE_VERSION}=require('../src/setup-engine.cjs');
+test('超过字符串长度上限的 PDF 仍能读到文档标识',()=>{
+  const largePdf=Buffer.alloc(589*1024*1024);
+  largePdf.write('%PDF-1.6\n/Filter /FoxitConnectedPDFDRMExtra\n');
+  const uri='https://cws-wkreader.sciencereading.cn/cDocID/ABC-123';
+  const metadata=`/Filter\r\n/FoxitConnectedPDFDRM\n/cDocID\t/URI(${uri})`;
+  largePdf.write(metadata,largePdf.length-metadata.length);
+  assert.equal(readDocumentUri(largePdf).href,uri);
+});
+test('元数据扫描保留文档类型与服务地址检查',()=>{
+  const pdf='%PDF-1.6\n/Filter /FoxitConnectedPDFDRM';
+  assert.throws(()=>readDocumentUri(Buffer.from(pdf+'Extra')),/不是此工具支持/);
+  assert.throws(()=>readDocumentUri(Buffer.from(pdf)),/找不到文档标识/);
+  assert.throws(()=>readDocumentUri(Buffer.from(pdf+'\n/cDocID/URI(https://example.com/cDocID/ABC)')),/不属于支持/);
+});
+test('PDF 数字不用指数形式且 float32 可回读',()=>{
+  assert.equal(formatNumber(677.48004),'677.48004');
+  assert.equal(formatNumber(-3),'-3');
+  assert.equal(formatNumber(0.1),'0.1');
+  for (const value of [1e-7,123456.78,0.0001234,9.921,1e20]) {
+    const text=formatNumber(value);
+    assert.ok(!/e/i.test(text),text);
+    assert.equal(Math.fround(parseFloat(text)),Math.fround(value),text);
+  }
+});
+test('名字按 PDF 规则转义，字面字符串保留原始字节',()=>{
+  assert.equal(escapeName('Type'),'/Type');
+  assert.equal(escapeName('A#B/C'),'/A#23B#2FC');
+  assert.equal(escapeName('中'),'/#E4#B8#AD');
+  assert.equal(literalString(Buffer.from([0x61,0x28,0x62,0x29,0x63,0x5c,0x64,0x0a,0x00,0xff])),'(a\\(b\\)c\\\\d\\012\\000\\377)');
+});
+test('识别 xref 流与经典 xref 表的 trailer',()=>{
+  const body=Buffer.from('%PDF-1.7\n2586 0 obj\n<< /Type /XRef /Size 2587 >>\nstream\n');
+  const xrefStart=Buffer.from('%PDF-1.7\n').length;
+  const stream=Buffer.concat([body,Buffer.from('data\nendstream\nendobj\nstartxref\n'+xrefStart+'\n%%EOF\n')]);
+  assert.equal(locateTrailer(stream).xrefObject,2586);
+  const classic=Buffer.from('%PDF-1.4\nxref\n0 3\n0000000000 65535 f \ntrailer\n<< /Size 3 /Root 2 0 R /Info 1 0 R /ID [<824A3B53><E6007576>] >>\nstartxref\n9\n%%EOF\n');
+  const parsed=parseTrailerText(locateTrailer(classic).trailer);
+  assert.deepEqual(parsed,{root:2,info:1,size:3,id:['824A3B53','E6007576']});
+  assert.throws(()=>locateTrailer(Buffer.from('%PDF-1.4\nno xref here')),/找不到交叉引用表/);
+});
+test('引擎文件必须与 KXReader '+ENGINE_VERSION+' 一致且包含 openssl.wasm',()=>{
+  assert.ok(Object.keys(EXPECTED).some(member=>member.endsWith('/openssl.wasm')));
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wkreader-engine-test-'));
+  try {
+    for (const member of Object.keys(EXPECTED)) fs.writeFileSync(path.join(dir,path.basename(member)),'not the real engine');
+    assert.throws(()=>verifyEngineFiles(dir),/不一致/);
+    fs.unlinkSync(path.join(dir,'openssl.wasm'));
+    assert.throws(()=>verifyEngineFiles(dir),/缺少 openssl\.wasm/);
+  } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });
